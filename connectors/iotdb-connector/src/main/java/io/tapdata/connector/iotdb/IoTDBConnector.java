@@ -60,8 +60,10 @@ public class IoTDBConnector implements TapConnector {
         IoTDBConfig newConfig = IoTDBConfig.from(
                 connectionContext.getConnectionConfig(), connectionContext.getNodeConfig());
         IoTDBJdbcClient newClient = new IoTDBJdbcClient(newConfig);
-        try (Connection ignored = newClient.openConnection()) {
-            // Fail early when the configured database is unreachable.
+        try (Connection connection = newClient.openConnection()) {
+            // Fail early when the configured database is unreachable, or when
+            // the server would silently reinterpret millisecond values.
+            IoTDBTimePrecision.requireMillisecondPrecision(connection);
         } catch (SQLException e) {
             newClient.close();
             throw e;

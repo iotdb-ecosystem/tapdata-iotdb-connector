@@ -6,17 +6,19 @@ An Apache IoTDB sink connector for [TapData Connectors](https://github.com/tapda
 It is an independent community integration, not an official TapData, Apache
 Software Foundation, or Timecho project.
 
-The integration adds the upstream module path `connectors/iotdb-connector` and
-is designed to be contributed back to `tapdata/tapdata-connectors`. The
-ecosystem-only build files and the upstream pull-request preparation are kept
-separate; see [docs/upstream-pr.md](docs/upstream-pr.md).
+The integration is delivered from this ecosystem repository. Its module path
+`connectors/iotdb-connector` mirrors the upstream layout so it can be reused,
+but the current PLM/ledger delivery mode is `ecosystem-repo`; no upstream
+pull request is part of this delivery. See
+[docs/upstream-pr.md](docs/upstream-pr.md).
 
 ## Compatibility
 
 | Component | Target |
 | --- | --- |
 | TapData Connectors | `main@cccb1c6` inspected on 2026-12-16; PDK API `2.0.11-SNAPSHOT` |
-| Apache IoTDB | 2.0.10 and 2.0.12 tested; Table model only |
+| Apache IoTDB | 2.0.10 and 2.0.12 tested with `timestamp_precision=ms`; Table model only |
+| Timestamp precision | Millisecond only; `us`/`ns` servers are rejected during initialization and connection testing |
 | Protocol | IoTDB JDBC/Thrift, default port `6667`, `sql_dialect=table` |
 | Java client | `org.apache.iotdb:iotdb-jdbc:2.0.10` (shaded, Java 8 compatible) |
 | Build / tests | JDK 17, Maven 3.6+; connector bytecode targets Java 8 |
@@ -32,8 +34,8 @@ pins the Java 8-compatible 2.0.10 client while testing against both 2.0.10 and
 - Explicit lookup of the IoTDB TIME column and TAG columns from the TapData
   schema; every other target field is written as a regular Table-model column.
 - Read-only metadata discovery, table count, and a connection test (connection,
-  version, database access, and an explicit warning that write privilege is not
-  exercised).
+  version, server timestamp precision, database access, and an explicit warning
+  that write privilege is not exercised).
 - A shaded connector JAR that bundles the IoTDB JDBC client and leaves the
   TapData PDK API `provided`.
 
@@ -49,6 +51,10 @@ time and tag field names (case-insensitively), and then runs one prepared
 `INSERT INTO "database"."table" ("time", ...) VALUES (?, ...)` batch. Time
 values are written as epoch milliseconds, tag values must be non-null and
 non-empty, and integer values are checked for exact range before binding.
+`init` and the connection test check the server's `timestamp_precision` and
+reject `us`/`ns` servers before any batch is written, because the 2.0.10 JDBC
+driver would otherwise store a millisecond value as microsecond/nanosecond
+ticks.
 
 ```sql
 CREATE DATABASE IF NOT EXISTS "demo";
@@ -67,6 +73,9 @@ For the table above, set `timeField=time` and
 time, a missing tag, or an empty tag fails before the first JDBC statement is
 prepared. A successful retry of the same batch does not create duplicate rows:
 the same time and tag values overwrite or merge the FIELD values.
+IoTDB does not provide a transaction across a JDBC batch, so a batch can fail
+after some rows were already applied. The connector reports that batch as
+failed; retrying the whole batch is idempotent at the TIME+TAG row-key level.
 
 The writing semantics and component boundaries are described in
 [docs/architecture.md](docs/architecture.md).
@@ -107,7 +116,7 @@ the public TapData Nexus repositories configured in
 `connectors/pom.xml`.
 
 ```bash
-# unit tests (33 tests, no database required)
+# unit tests (38 tests, no database required)
 mvn -B -f connectors/pom.xml -pl iotdb-connector -am test
 
 # tests + shaded JAR
@@ -135,7 +144,7 @@ java -jar pdk-deploy.jar register \
 
 ### Real IoTDB integration tests
 
-The three integration tests are opt-in and skipped by the default Surefire
+The six `IoTDBConnectorIT` tests are opt-in and skipped by the default Surefire
 pattern. Set `IOTDB_IT_HOST` (and optionally `IOTDB_IT_PORT`, default `6667`)
 and run:
 
@@ -146,17 +155,24 @@ IOTDB_IT_HOST=127.0.0.1 IOTDB_IT_PORT=16667 \
 ```
 
 They exercise two devices at the same millisecond, duplicate-batch retry,
-empty-TAG and delete-event rejection, metadata discovery, and connection-test
-items against a real IoTDB 2.x server. The tested server startup and the full
-verification record are in [docs/verification.md](docs/verification.md).
+empty-TAG and delete-event rejection, metadata discovery, connection-test
+items, all supported Table-model types, SQL NULL for a missing field, a
+non-UTC host timezone, and a fault-injected partial JDBC batch followed by a
+full-batch retry against a real IoTDB 2.x server.
+
+The two `IoTDBPrecisionIT` tests verify that `us` and `ns` servers are rejected
+during initialization and connection testing. Set `IOTDB_IT_US_HOST` and/or
+`IOTDB_IT_NS_HOST` (with optional `IOTDB_IT_US_PORT` / `IOTDB_IT_NS_PORT`).
+The tested server startup and the full verification record are in
+[docs/verification.md](docs/verification.md).
 
 ## Repository layout
 
 ```text
 connectors/
-├── pom.xml                 # standalone build parent; not part of the upstream PR
-└── iotdb-connector/        # files copied to the upstream module
-docs/                       # architecture, upstream PR plan, verification
+├── pom.xml                 # ecosystem-only standalone build parent
+└── iotdb-connector/        # connector module, mirroring the upstream layout
+docs/                       # architecture, upstream notes, verification
 scripts/                    # local verification wrappers
 .github/workflows/ci.yml
 ```
@@ -172,10 +188,13 @@ the TapData monorepo.
   instead of being silently dropped.
 - Only the IoTDB Table model on IoTDB 2.x is supported; the Tree model is not.
 - The target database and table must already exist.
+- The server must use `timestamp_precision=ms`; `us`/`ns` are rejected.
 - The node's `timeField` and `tagFields` apply to every table in the task.
 - No custom JDBC parameters or TLS options are exposed in this version.
 - Write privilege is not exercised by the connection test because the
   connector does not create test tables or rows.
+- A JDBC batch is not transactional; retries rely on TIME+TAG row-key
+  idempotency.
 - The connector uses one lazily opened JDBC connection for the write path and
   serializes write batches; metadata and connection tests use short-lived
   connections.

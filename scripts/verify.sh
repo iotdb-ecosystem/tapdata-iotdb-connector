@@ -9,7 +9,7 @@ if [[ "${1:-}" == "--it" ]]; then
     echo "Set IOTDB_IT_HOST (and IOTDB_IT_PORT if not 6667) before running --it." >&2
     exit 2
   fi
-  MAVEN_ARGS+=(-Dtest=IoTDBConnectorIT test)
+  MAVEN_ARGS+=(-Dtest=IoTDBConnectorIT,IoTDBPrecisionIT test)
 elif [[ -n "${1:-}" ]]; then
   echo "usage: $0 [--it]" >&2
   exit 2

@@ -1,16 +1,15 @@
 # Architecture
 
-## Placement in TapData Connectors
+## Placement
 
-The integration is a new connector module at `connectors/iotdb-connector` in
-the upstream `tapdata-connectors` reactor. The upstream metadata is minimal:
-
-- add `iotdb-connector` to `connectors/pom.xml`;
-- add the module's `pom.xml`, Java sources, test sources, `iotdb-spec.json`,
-  documentation resources, and icon.
+The integration is delivered in this ecosystem repository at
+`connectors/iotdb-connector`. The path mirrors the upstream
+`tapdata-connectors` module layout, but the current PLM/ledger delivery mode is
+`ecosystem-repo`; no upstream pull request is part of this delivery. See
+[upstream-pr.md](upstream-pr.md).
 
 The connector does not modify the TapData engine, `connectors-common`, the
-release workflow, or the public PDK API.
+upstream release workflow, or the public PDK API.
 
 This connector implements `TapConnector` directly rather than extending
 `CommonDbConnector`. The latter is useful for broad relational connectors, but
@@ -34,7 +33,8 @@ libraries, which are shaded into the connector JAR.
 | `IoTDBSqlBuilder` | Double-quoted identifiers, `SHOW`/`DESC` helpers, INSERT SQL |
 | `IoTDBValueConverter` | Time/tag/value validation and JDBC parameter binding |
 | `IoTDBMetadataReader` | `SHOW TABLES` and `DESC` mapping to `TapTable` fields |
-| `IoTDBConnectionTester` | Connection, version, and database test items |
+| `IoTDBTimePrecision` | Detects `timestamp_precision` and rejects `us`/`ns` servers |
+| `IoTDBConnectionTester` | Connection, version, time-precision, and database test items |
 
 The resource files are:
 
@@ -44,9 +44,9 @@ The resource files are:
 
 ## Lifecycle and connection use
 
-- `init` loads the connection and node configuration, validates it, opens and
-  closes a short-lived connection to fail early on unreachable servers, then
-  creates the long-lived writer and metadata helpers.
+- `init` loads the connection and node configuration, validates it, opens a
+  short-lived connection to fail early on unreachable servers and unsupported
+  timestamp precision, then creates the long-lived writer and metadata helpers.
 - `stop` closes the write connection and clears the runtime state.
 - The write path synchronizes on one connector instance, lazily opens one
   write connection, and keeps it for subsequent batches. A SQL exception
@@ -72,9 +72,11 @@ For each `writeRecord` call:
 
 The whole batch is validated before execution. A validation error means the
 caller gets an exception and no success callback. A JDBC failure is also
-rethrown; the engine can retry the batch. Because IoTDB overwrites or merges
-columns for the same time and TAG values, retrying the same batch does not
-turn into duplicate rows at the row-key level.
+rethrown; the engine can retry the batch. IoTDB does not provide a transaction
+across a JDBC batch, so a failure can leave some rows already applied. Because
+IoTDB overwrites or merges columns for the same time and TAG values, retrying
+the whole batch does not turn into duplicate rows at the row-key level. The
+success callback is only invoked after `executeBatch` succeeds.
 
 The write path is insert-only. Updates and deletes are not mapped to IoTDB
 operations and are not silently dropped.
@@ -93,7 +95,13 @@ Supported target types: `BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE`,
 `STRING`, `TEXT`, `BLOB`, `TIMESTAMP`, and `DATE`. Integer conversion is exact
 and range-checked. `FLOAT`/`DOUBLE` reject infinity. String timestamps without
 a time zone are interpreted as UTC. Time fields are written at millisecond
-precision.
+precision, and the server must use `timestamp_precision=ms`.
+
+The 2.0.10 JDBC driver sends the raw millisecond value as server timestamp
+ticks. On a `us` or `ns` server that would silently store a different instant,
+so `IoTDBTimePrecision` detects the server setting through `SHOW VARIABLES`
+(with a `now()` magnitude fallback for accounts without SYSTEM privilege) and
+rejects anything other than `ms` before the first write.
 
 ## Metadata and connection test
 
@@ -106,6 +114,7 @@ same table list.
 
 - connection success/failure;
 - server version (IoTDB 2.x required, otherwise failed);
+- server `timestamp_precision` (only `ms` is accepted);
 - database accessibility and table count;
 - a warning that write privilege was not exercised, because the connector
   never creates test tables or rows during the test.

@@ -37,6 +37,7 @@ class IoTDBConnectionTester {
                     "Connected to IoTDB at " + config.getHost() + ":" + config.getPort()));
 
             testVersion(connection, options, consumer);
+            testTimePrecision(connection, consumer);
             testDatabase(connection, consumer);
             consumer.accept(new TestItem(
                     TestItem.ITEM_WRITE, TestItem.RESULT_SUCCESSFULLY_WITH_WARN,
@@ -94,6 +95,27 @@ class IoTDBConnectionTester {
             consumer.accept(new TestItem(
                     "Database", TestItem.RESULT_FAILED,
                     "Database \"" + config.getDatabase() + "\" is not accessible: " + message(e)));
+        }
+    }
+
+    private void testTimePrecision(Connection connection, Consumer<TestItem> consumer) {
+        try {
+            String precision = IoTDBTimePrecision.detect(connection);
+            if (IoTDBTimePrecision.MILLISECOND.equals(precision)) {
+                consumer.accept(new TestItem(
+                        "Time precision", TestItem.RESULT_SUCCESSFULLY,
+                        "Server timestamp_precision=ms"));
+            } else {
+                consumer.accept(new TestItem(
+                        "Time precision", TestItem.RESULT_FAILED,
+                        "Server timestamp_precision=" + precision
+                                + " is not supported; only millisecond (ms) precision is supported"));
+            }
+        } catch (Throwable throwable) {
+            consumer.accept(new TestItem(
+                    "Time precision", TestItem.RESULT_FAILED,
+                    "Unable to determine server timestamp_precision; only ms is supported: "
+                            + message(throwable)));
         }
     }
 

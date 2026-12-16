@@ -16,7 +16,7 @@ if ($It) {
         Write-Error "Set IOTDB_IT_HOST (and IOTDB_IT_PORT if not 6667) before running -It."
         exit 2
     }
-    $mavenArgs += @("-Dtest=IoTDBConnectorIT", "test")
+    $mavenArgs += @("-Dtest=IoTDBConnectorIT,IoTDBPrecisionIT", "test")
 } else {
     $mavenArgs += "test"
 }

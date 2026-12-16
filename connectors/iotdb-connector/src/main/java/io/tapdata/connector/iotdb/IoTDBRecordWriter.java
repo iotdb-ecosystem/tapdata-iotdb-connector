@@ -25,7 +25,9 @@ import java.util.function.Consumer;
  * <p>Only insert events are accepted. A batch is validated completely before
  * the first JDBC statement is prepared, so an update/delete event, a missing
  * time value, or a null/empty tag fails the batch without reporting a partial
- * success.</p>
+ * success. IoTDB does not provide a transaction across the JDBC batch, so a
+ * JDBC failure may leave earlier rows applied; the error is still propagated
+ * and retrying the whole batch is idempotent for the same TIME+TAG row key.</p>
  */
 class IoTDBRecordWriter {
     private static final String TAG = TapLogger.getClassTag(IoTDBRecordWriter.class);

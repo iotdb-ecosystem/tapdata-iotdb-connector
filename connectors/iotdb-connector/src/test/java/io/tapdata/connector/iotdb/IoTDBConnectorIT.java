@@ -9,28 +9,40 @@ import io.tapdata.entity.utils.DataMap;
 import io.tapdata.pdk.apis.context.TapConnectionContext;
 import io.tapdata.pdk.apis.context.TapConnectorContext;
 import io.tapdata.pdk.apis.entity.TestItem;
+import io.tapdata.pdk.apis.entity.WriteListResult;
 import io.tapdata.pdk.apis.functions.ConnectorFunctions;
 import io.tapdata.pdk.apis.functions.connector.target.WriteRecordFunction;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,6 +58,7 @@ class IoTDBConnectorIT {
     private static final long BASE_MILLIS = 1767225600000L;
     private static final String TABLE = "readings_it";
     private static final String TYPES_TABLE = "types_it";
+    private static final String TZ_TABLE = "tz_it";
 
     @Test
     void writesTableModelRowsIdempotentlyAndRejectsUnsupportedEvents() throws Throwable {
@@ -141,6 +154,7 @@ class IoTDBConnectorIT {
             boolean connectionOk = false;
             boolean databaseOk = false;
             boolean versionOk = false;
+            boolean precisionOk = false;
             for (TestItem item : testItems) {
                 if (TestItem.ITEM_CONNECTION.equals(item.getItem())) {
                     connectionOk = item.isSuccess();
@@ -151,10 +165,14 @@ class IoTDBConnectorIT {
                 if (TestItem.ITEM_VERSION.equals(item.getItem())) {
                     versionOk = item.isSuccess();
                 }
+                if ("Time precision".equals(item.getItem())) {
+                    precisionOk = item.isSuccess();
+                }
             }
             assertTrue(connectionOk, testItems.toString());
             assertTrue(databaseOk, testItems.toString());
             assertTrue(versionOk, testItems.toString());
+            assertTrue(precisionOk, testItems.toString());
         } finally {
             connector.stop(connectionContext);
             dropTable(host, database);
@@ -190,6 +208,7 @@ class IoTDBConnectorIT {
             after.put("txt", "world");
             after.put("payload", payload);
             after.put("day", LocalDate.of(2026, 1, 1));
+            after.put("ts", BASE_MILLIS + 12345L);
             TapRecordEvent event = new TapInsertRecordEvent().init().table(TYPES_TABLE).after(after);
             AtomicLong inserted = new AtomicLong();
 
@@ -202,11 +221,12 @@ class IoTDBConnectorIT {
             try (Connection connection = openConnection(host);
                  Statement statement = connection.createStatement();
                  ResultSet resultSet = statement.executeQuery(
-                         "SELECT \"flag\", \"i32\", \"i64\", \"f32\", \"f64\", \"s\", \"txt\", "
-                                 + "\"payload\", \"day\" FROM "
+                         "SELECT \"time\", \"flag\", \"i32\", \"i64\", \"f32\", \"f64\", \"s\", "
+                                 + "\"txt\", \"payload\", \"day\", \"ts\" FROM "
                                  + qualified(database, TYPES_TABLE)
                                  + " WHERE \"device\" = 'dev-1'")) {
                 assertTrue(resultSet.next());
+                assertEquals(BASE_MILLIS, resultSet.getTimestamp("time").getTime());
                 assertTrue(resultSet.getBoolean("flag"));
                 assertEquals(42, resultSet.getInt("i32"));
                 assertEquals(9000000000L, resultSet.getLong("i64"));
@@ -217,10 +237,145 @@ class IoTDBConnectorIT {
                 assertArrayEquals(payload, resultSet.getBytes("payload"));
                 assertEquals(java.sql.Date.valueOf(LocalDate.of(2026, 1, 1)),
                         resultSet.getDate("day"));
+                assertEquals(BASE_MILLIS + 12345L, resultSet.getTimestamp("ts").getTime());
             }
         } finally {
             connector.stop(connectionContext);
             dropTable(host, database, TYPES_TABLE);
+        }
+    }
+
+    @Test
+    void writesMissingFieldAsSqlNull() throws Throwable {
+        String host = requiredHost();
+        String database = database();
+        prepareTable(host, database);
+        IoTDBConnector connector = new IoTDBConnector();
+        TapConnectionContext connectionContext = connectionContext(host, database);
+        try {
+            connector.init(connectionContext);
+            ConnectorFunctions functions = new ConnectorFunctions();
+            connector.registerCapabilities(functions, new io.tapdata.entity.codec.TapCodecsRegistry());
+            WriteRecordFunction writeRecord = functions.getWriteRecordFunction();
+            Map<String, Object> after = record(BASE_MILLIS, "dev-null", "north", 1.0d, "ignored");
+            after.remove("note");
+            TapRecordEvent event = new TapInsertRecordEvent().init().table(TABLE).after(after);
+            AtomicLong inserted = new AtomicLong();
+
+            writeRecord.writeRecord(connectorContext(host, database),
+                    Collections.<TapRecordEvent>singletonList(event), targetTable(),
+                    result -> inserted.set(result.getInsertedCount()));
+
+            assertEquals(1L, inserted.get());
+            assertEquals(1L, countRows(host, database));
+            try (Connection connection = openConnection(host);
+                 Statement statement = connection.createStatement();
+                 ResultSet resultSet = statement.executeQuery(
+                         "SELECT \"note\" FROM " + qualified(database, TABLE)
+                                 + " WHERE \"device\" = 'dev-null'")) {
+                assertTrue(resultSet.next());
+                assertNull(resultSet.getString("note"));
+            }
+        } finally {
+            connector.stop(connectionContext);
+            dropTable(host, database);
+        }
+    }
+
+    @Test
+    void readsTimestampAndDateInNonUtcHostTimeZone() throws Throwable {
+        TimeZone previous = TimeZone.getDefault();
+        String host = requiredHost();
+        String database = database();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"));
+            prepareTimezoneTable(host, database);
+            IoTDBConnector connector = new IoTDBConnector();
+            TapConnectionContext connectionContext = new TapConnectionContext(
+                    null, connectionConfig(host, database), typesNodeConfig(), null);
+            try {
+                connector.init(connectionContext);
+                ConnectorFunctions functions = new ConnectorFunctions();
+                connector.registerCapabilities(functions, new io.tapdata.entity.codec.TapCodecsRegistry());
+                WriteRecordFunction writeRecord = functions.getWriteRecordFunction();
+                TapTable table = timezoneTable();
+                long timestamp = BASE_MILLIS + 987654L;
+                Map<String, Object> after = new HashMap<>();
+                after.put("time", BASE_MILLIS);
+                after.put("device", "tz-1");
+                after.put("ts", timestamp);
+                after.put("day", LocalDate.of(2026, 1, 1));
+                after.put("value", 2.0d);
+                TapRecordEvent event = new TapInsertRecordEvent().init().table(TZ_TABLE).after(after);
+                AtomicLong inserted = new AtomicLong();
+
+                writeRecord.writeRecord(new TapConnectorContext(
+                                null, connectionConfig(host, database), typesNodeConfig(), null),
+                        Collections.<TapRecordEvent>singletonList(event), table,
+                        result -> inserted.set(result.getInsertedCount()));
+
+                assertEquals(1L, inserted.get());
+                try (Connection connection = openConnection(host);
+                     Statement statement = connection.createStatement();
+                     ResultSet resultSet = statement.executeQuery(
+                             "SELECT \"time\", \"ts\", \"day\" FROM "
+                                     + qualified(database, TZ_TABLE)
+                                     + " WHERE \"device\" = 'tz-1'")) {
+                    assertTrue(resultSet.next());
+                    assertEquals(BASE_MILLIS, resultSet.getTimestamp("time").getTime());
+                    assertEquals(timestamp, resultSet.getTimestamp("ts").getTime());
+                    assertEquals("2026-01-01", resultSet.getDate("day").toString());
+                }
+            } finally {
+                connector.stop(connectionContext);
+                dropTable(host, database, TZ_TABLE);
+            }
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Test
+    void retriesWholeBatchAfterPartialJdbcFailure() throws Throwable {
+        String host = requiredHost();
+        String database = database();
+        prepareTable(host, database);
+        IoTDBConfig writerConfig = IoTDBConfig.from(
+                connectionConfig(host, database), nodeConfig());
+        IoTDBRecordWriter writer = new IoTDBRecordWriter(writerConfig);
+        List<TapRecordEvent> events = Arrays.<TapRecordEvent>asList(
+                insert(BASE_MILLIS, "dev-a", "north", 1.0d, "a"),
+                insert(BASE_MILLIS + 1, "dev-b", "north", 2.0d, "b"),
+                insert(BASE_MILLIS + 2, "dev-c", "north", 3.0d, "c"));
+        AtomicBoolean failNext = new AtomicBoolean(true);
+        AtomicReference<WriteListResult<TapRecordEvent>> firstResult = new AtomicReference<>();
+        try (Connection realConnection = openConnection(host)) {
+            Connection faultyConnection = faultyConnection(realConnection, failNext);
+
+            SQLException failure = assertThrows(SQLException.class,
+                    () -> writer.write(faultyConnection, targetTable(), events, firstResult::set));
+
+            assertTrue(failure.getMessage().contains("injected partial batch failure"));
+            assertNull(firstResult.get());
+            assertEquals(1L, countRows(host, database));
+
+            AtomicReference<WriteListResult<TapRecordEvent>> retryResult = new AtomicReference<>();
+            writer.write(faultyConnection, targetTable(), events, retryResult::set);
+
+            assertEquals(3L, retryResult.get().getInsertedCount());
+            assertEquals(3L, countRows(host, database));
+            List<Map<String, Object>> rows = rows(host, database);
+            assertEquals("dev-a", rows.get(0).get("device"));
+            assertEquals("a", rows.get(0).get("note"));
+            assertEquals(1.0d, (Double) rows.get(0).get("value"), 0.000001d);
+            assertEquals("dev-b", rows.get(1).get("device"));
+            assertEquals("b", rows.get(1).get("note"));
+            assertEquals(2.0d, (Double) rows.get(1).get("value"), 0.000001d);
+            assertEquals("dev-c", rows.get(2).get("device"));
+            assertEquals("c", rows.get(2).get("note"));
+            assertEquals(3.0d, (Double) rows.get(2).get("value"), 0.000001d);
+        } finally {
+            dropTable(host, database);
         }
     }
 
@@ -322,7 +477,22 @@ class IoTDBConnectorIT {
                     + "\"s\" STRING FIELD, "
                     + "\"txt\" TEXT FIELD, "
                     + "\"payload\" BLOB FIELD, "
-                    + "\"day\" DATE FIELD)");
+                    + "\"day\" DATE FIELD, "
+                    + "\"ts\" TIMESTAMP FIELD)");
+        }
+    }
+
+    private static void prepareTimezoneTable(String host, String database) throws Exception {
+        try (Connection connection = openConnection(host);
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE IF NOT EXISTS " + quote(database));
+            statement.execute("DROP TABLE IF EXISTS " + qualified(database, TZ_TABLE));
+            statement.execute("CREATE TABLE " + qualified(database, TZ_TABLE) + " ("
+                    + "\"time\" TIMESTAMP TIME, "
+                    + "\"device\" STRING TAG, "
+                    + "\"ts\" TIMESTAMP FIELD, "
+                    + "\"day\" DATE FIELD, "
+                    + "\"value\" DOUBLE FIELD)");
         }
     }
 
@@ -404,7 +574,107 @@ class IoTDBConnectorIT {
         table.add(new TapField("txt", "TEXT"));
         table.add(new TapField("payload", "BLOB"));
         table.add(new TapField("day", "DATE"));
+        table.add(new TapField("ts", "TIMESTAMP"));
         return table;
+    }
+
+    private static TapTable timezoneTable() {
+        TapTable table = new TapTable(TZ_TABLE);
+        table.add(new TapField("time", "TIMESTAMP"));
+        table.add(new TapField("device", "STRING"));
+        table.add(new TapField("ts", "TIMESTAMP"));
+        table.add(new TapField("day", "DATE"));
+        table.add(new TapField("value", "DOUBLE"));
+        return table;
+    }
+
+    private static Connection faultyConnection(Connection realConnection, AtomicBoolean failNext) {
+        return (Connection) Proxy.newProxyInstance(
+                IoTDBConnectorIT.class.getClassLoader(),
+                new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    if ("prepareStatement".equals(method.getName())
+                            && args != null && args.length >= 1 && args[0] instanceof String) {
+                        return faultyPreparedStatement(
+                                realConnection, (String) args[0], failNext);
+                    }
+                    return invokeTarget(realConnection, method, args);
+                });
+    }
+
+    private static PreparedStatement faultyPreparedStatement(Connection realConnection, String sql,
+                                                              AtomicBoolean failNext)
+            throws SQLException {
+        PreparedStatement delegate = realConnection.prepareStatement(sql);
+        Map<Integer, Param> current = new TreeMap<>();
+        List<Map<Integer, Param>> batches = new ArrayList<>();
+        return (PreparedStatement) Proxy.newProxyInstance(
+                IoTDBConnectorIT.class.getClassLoader(),
+                new Class<?>[]{PreparedStatement.class},
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    if ("addBatch".equals(name) && (args == null || args.length == 0)) {
+                        batches.add(new LinkedHashMap<>(current));
+                        current.clear();
+                        return null;
+                    }
+                    if ("executeBatch".equals(name) && (args == null || args.length == 0)) {
+                        if (failNext.compareAndSet(true, false)) {
+                            if (!batches.isEmpty()) {
+                                executeRow(delegate, batches.get(0));
+                            }
+                            throw new SQLException("injected partial batch failure after 1 row");
+                        }
+                        int[] counts = new int[batches.size()];
+                        for (int i = 0; i < batches.size(); i++) {
+                            executeRow(delegate, batches.get(i));
+                            counts[i] = 1;
+                        }
+                        return counts;
+                    }
+                    if ("close".equals(name)) {
+                        delegate.close();
+                        return null;
+                    }
+                    if ("clearBatch".equals(name)) {
+                        batches.clear();
+                        return null;
+                    }
+                    if (name.startsWith("set") && args != null && args.length >= 2
+                            && args[0] instanceof Integer) {
+                        current.put((Integer) args[0], new Param(method, args));
+                        return null;
+                    }
+                    return invokeTarget(delegate, method, args);
+                });
+    }
+
+    private static void executeRow(PreparedStatement statement, Map<Integer, Param> row)
+            throws Throwable {
+        statement.clearParameters();
+        for (Param param : row.values()) {
+            invokeTarget(statement, param.method, param.args);
+        }
+        statement.executeUpdate();
+    }
+
+    private static Object invokeTarget(Object target, Method method, Object[] args)
+            throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    private static final class Param {
+        private final Method method;
+        private final Object[] args;
+
+        private Param(Method method, Object[] args) {
+            this.method = method;
+            this.args = args;
+        }
     }
 
     private static TapInsertRecordEvent insert(long time, String device, String location,

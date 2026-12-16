@@ -6,7 +6,9 @@ supported.
 
 The connector uses `jdbc:iotdb://<host>:<port>?sql_dialect=table` and the
 default IoTDB Thrift/JDBC port `6667`. Keep the server timestamp precision at
-its default millisecond setting.
+`timestamp_precision=ms`. Servers configured with `us` or `ns` are rejected
+during initialization and by the connection test before any row is written,
+because this version does not convert time values for other precisions.
 
 ## Preparation
 
@@ -47,6 +49,9 @@ CREATE TABLE IF NOT EXISTS "readings" (
 - Only TapData insert events are accepted. Update and delete events fail the
   batch; they are never silently dropped or converted to inserts.
 - A batch is validated completely before the first JDBC statement is prepared.
+- IoTDB does not provide a transaction across a JDBC batch; if a batch fails
+  after some rows were applied, the batch is reported as failed. Retrying the
+  whole batch is idempotent at the TIME+TAG row-key level.
 - The same time and TAG values overwrite or merge the corresponding FIELD
   values and do not create a second row. Retrying the same batch is therefore
   safe at the row-key level.

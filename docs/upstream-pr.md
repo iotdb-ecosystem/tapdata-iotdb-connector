@@ -1,17 +1,34 @@
-# Upstream pull-request plan
+# Upstream contribution notes
 
-This plan is intentionally separate from the ecosystem repository build. No
-upstream branch has been created and nothing has been pushed.
+## Current delivery boundary
 
-## Base and branch
+The PLM item and the ecosystem ledger record this integration as delivered by
+the sibling repository `iotdb-ecosystem/tapdata-connectors-iotdb-connector`
+(delivery mode `ecosystem-repo`). This repository is the deliverable.
+
+An upstream pull request to `tapdata/tapdata-connectors` is **not part of the
+current delivery** and is not scheduled. The upstream checkout remains a
+read-only reference. No upstream branch or pull request exists.
+
+Submitting upstream later would first require:
+
+1. an explicit decision to change the delivery mode to `upstream-pr`;
+2. confirmation from the upstream maintainers of the contribution licensing,
+   because the inspected upstream checkout has no LICENSE file and no explicit
+   license grant in its README.
+
+The notes below are retained only as a mechanical checklist if that decision is
+made. They do not override the current `ecosystem-repo` delivery mode.
+
+## Potential base and branch
 
 - Upstream repository: `tapdata/tapdata-connectors`.
 - Inspected base: `main@cccb1c6` (2026-12-16).
-- Proposed branch name: `feat/iotdb-connector`.
+- Possible branch name: `feat/iotdb-connector`.
 - Work on a separate fork clone or worktree; keep the reference checkout
-  read-only until the review gate is passed.
+  read-only.
 
-## Files to submit
+## Files that would be submitted
 
 Copy the complete `connectors/iotdb-connector/` directory from this repository
 into the upstream checkout at the same path:
@@ -30,7 +47,7 @@ Then add one line to upstream `connectors/pom.xml`:
 <module>iotdb-connector</module>
 ```
 
-Do not copy these ecosystem-only files into the upstream PR:
+Do not copy these ecosystem-only files into a future upstream PR:
 
 - the root `pom.xml`;
 - this repository's `connectors/pom.xml` standalone parent;
@@ -41,7 +58,7 @@ The module's `pom.xml` references the upstream parent
 `io.tapdata:connectors:1.0-SNAPSHOT`; both the standalone subset and the
 upstream reactor expose that parent coordinate.
 
-## Verification before opening the PR
+## Verification before any future PR
 
 From the upstream checkout:
 
@@ -50,48 +67,35 @@ mvn -B -pl connectors/iotdb-connector -am test
 mvn -B -pl connectors/iotdb-connector -am package
 ```
 
-The module's 33 unit tests should pass without a database. Run
-`IoTDBConnectorIT` separately against a real IoTDB 2.0.10 or 2.0.12 server as
-documented in [verification.md](verification.md). Record the results in the PR
-description. The upstream repository's release/distribution scripts discover
-the connector from the module list, so no release-script change is expected.
+All unit tests should pass without a database. Run `IoTDBConnectorIT` and
+`IoTDBPrecisionIT` separately against real IoTDB servers as documented in
+[verification.md](verification.md), and record the results. The upstream
+repository's release/distribution scripts discover the connector from the
+module list, so no release-script change is expected.
 
-## Suggested commit
+## Suggested commit and PR description
 
 ```text
 feat(iotdb): add IoTDB sink connector
 ```
 
-A single commit containing the new module and the one-line module registration
-keeps the change easy to rebase.
-
-## PR description outline
-
 - Background: TapData has no built-in IoTDB connector; this adds a sink for
   pre-created IoTDB 2.x Table-model tables.
 - Scope: insert-only `writeRecord`, connection test, read-only metadata
   discovery; explicit `timeField` and `tagFields`; no DDL/CDC/source/Tree
-  model.
+  model. Server `timestamp_precision` must be `ms`; `us`/`ns` are rejected
+  during initialization and connection testing.
 - Implementation: direct `TapConnector` implementation, JDBC client 2.0.10
   shaded, PDK API provided, tiny spec/docs/icon files.
 - Compatibility: tested against IoTDB 2.0.10 and 2.0.12 with JDK 17; module
   bytecode targets Java 8, matching the existing connector reactor.
-- Tests: unit-test command and result; real-IoTDB test command and result;
+- Tests: unit-test command and result; real-IoTDB test commands and results;
   note which checks were not run (TapData registration/runtime, pipeline).
 - License/independence: the implementation is independent and does not copy
-  TDengine connector code. Note that the upstream repository currently has no
-  LICENSE file; maintainers may need to clarify contribution licensing.
+  TDengine connector code. The upstream repository currently has no LICENSE
+  file; maintainers must clarify contribution licensing before merging.
 
-## Licensing note
+## Reference checkout
 
-The inspected upstream checkout has no LICENSE file and no explicit license
-grant in the README. This repository therefore treats the TDengine connector
-only as a behavioral reference and does not copy its source. The standalone
-connector code is written for this integration. Upstream maintainers should
-confirm how contributions are licensed before merging.
-
-## Gate
-
-Current state: implementation and local verification complete, waiting for the
-review gate. Do not push the ecosystem repository or open the upstream PR
-until the user explicitly approves.
+The inspected upstream checkout is not modified by this repository. Opening an
+upstream PR is not part of the current `ecosystem-repo` delivery.

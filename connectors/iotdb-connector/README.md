@@ -20,6 +20,10 @@ The connector uses the IoTDB 2.0 Table-model JDBC dialect
 `org.apache.iotdb:iotdb-jdbc:2.0.10`. The JDBC client is shaded; the TapData
 PDK API remains `provided`.
 
+The server must use `timestamp_precision=ms`. Initialization and the connection
+test detect the server setting and reject `us`/`ns`, because the 2.0.10 driver
+would otherwise store millisecond values as microsecond/nanosecond ticks.
+
 ## Configuration
 
 Connection fields: `host`, `port` (default `6667`), `database`, `user`, and
@@ -71,6 +75,9 @@ integration test enabled by `IOTDB_IT_HOST` (and optionally `IOTDB_IT_PORT`).
   batch.
 - Integer conversions are exact; fractional or out-of-range values are
   rejected instead of being truncated.
+- IoTDB has no transaction across a JDBC batch. A failure after some rows were
+  applied is reported as a batch failure; retry relies on the TIME+TAG row-key
+  idempotency.
 - The same time and TAG values overwrite or merge FIELD values, so a retried
   batch does not create duplicate rows.
 - One lazily opened JDBC connection is shared by the write path; metadata and
