@@ -1,0 +1,17 @@
+tapdata-connectors-iotdb-connector
+
+This product is distributed under the Apache License, Version 2.0.
+
+This repository is an independent community integration for Apache IoTDB in
+TapData Connectors. It is not an official TapData, Apache Software Foundation,
+or Timecho project, and it is not affiliated with or endorsed by them.
+
+The connector is implemented against the publicly available TapData PDK API.
+The generated connector JAR shades the Apache IoTDB JDBC client and its
+transitive third-party libraries, each distributed under its own license. See
+THIRD_PARTY.md for the component list and licenses. Those components are not
+relicensed by this repository.
+
+TapData and Apache IoTDB are trademarks of their respective owners. Apache,
+Apache IoTDB, and the Apache feather are trademarks of the Apache Software
+Foundation.
