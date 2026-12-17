@@ -8,7 +8,7 @@
     <version>1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
-    <name>TapData IoTDB Connector (ecosystem repository)</name>
+    <name>TapData IoTDB Connector</name>
 
     <modules>
         <module>connectors</module>

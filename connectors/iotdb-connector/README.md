@@ -7,8 +7,8 @@ before the task starts.
 ## Scope
 
 - `@TapConnectorClass("iotdb-spec.json")`, id `iotdb`.
-- Connection test (connectivity, version, database access) and read-only
-  metadata discovery.
+- Connection test (connectivity, version, server time precision, database
+  access) and read-only metadata discovery.
 - `writeRecord` for TapData insert events only.
 - Explicit TIME and TAG mapping through node options `timeField` and
   `tagFields`. The target table name comes from the `TapTable` id.
@@ -58,11 +58,11 @@ Use `timeField=time` and `tagFields=[device, location]`.
 
 ## Build and test
 
-From the `tapdata-connectors` repository root:
+From this repository root:
 
 ```bash
-mvn -B -pl connectors/iotdb-connector -am test
-mvn -B -pl connectors/iotdb-connector -am package
+mvn -B -f connectors/pom.xml -pl iotdb-connector -am test
+mvn -B -f connectors/pom.xml -pl iotdb-connector -am package
 ```
 
 The unit tests do not require a database. `IoTDBConnectorIT` is an opt-in

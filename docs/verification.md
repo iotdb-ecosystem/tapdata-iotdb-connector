@@ -4,7 +4,7 @@ Date: 2026-12-16 (Asia/Shanghai)
 
 Environment:
 
-- Windows 11, JDK 17 (`D:\jdk17`), Maven 3.9.14
+- Windows 11, JDK 17, Maven 3.9.14
 - Docker Engine 29.3.1
 - TapData PDK API `2.0.11-SNAPSHOT` from the public TapData Nexus
 
@@ -131,10 +131,8 @@ The packaged JAR was checked with `jar tf`:
   pipeline. This remains an explicit limitation before a real deployment
   acceptance. The PDK interface path, metadata reader, and JDBC write path
   were exercised directly in the integration tests.
-- The upstream `tapdata-connectors` reactor was not built from this checkout;
-  the ecosystem-only standalone parent was used. This project's current
-  delivery mode is `ecosystem-repo` per PLM and the ecosystem ledger, and no
-  upstream PR is part of the current delivery.
+- The full TapData Connectors reactor was not built; the connector was built
+  as a standalone Maven project from this repository.
 - Building or testing with JDK 8 was not attempted. The connector targets Java
   8 bytecode, but the current TapData API snapshots are compiled for Java 17.
 - TLS/custom JDBC parameters, multi-table tasks, concurrency/throughput, and

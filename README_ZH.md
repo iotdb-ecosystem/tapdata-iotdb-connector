@@ -6,15 +6,11 @@
 Apache IoTDB sink 连接器。本项目是独立的社区集成，不是 TapData、Apache 软件基金会或
 Timecho 的官方项目。
 
-集成在本生态仓交付。模块路径 `connectors/iotdb-connector` 与上游布局保持一致，
-便于后续复用，但当前 PLM/账本的交付方式是 `ecosystem-repo`，本次交付不包含上游
-PR。详见 [docs/upstream-pr.md](docs/upstream-pr.md)。
-
 ## 兼容性
 
 | 组件 | 目标 |
 | --- | --- |
-| TapData Connectors | 2026-12-16 检查的 `main@cccb1c6`；PDK API `2.0.11-SNAPSHOT` |
+| TapData Connectors | `main@cccb1c6`；PDK API `2.0.11-SNAPSHOT` |
 | Apache IoTDB | 已测试 `timestamp_precision=ms` 的 2.0.10 和 2.0.12；仅 Table 模型 |
 | 时间精度 | 仅毫秒；`us`/`ns` 服务端会在初始化和连接测试中被拒绝 |
 | 协议 | IoTDB JDBC/Thrift，默认端口 `6667`，`sql_dialect=table` |
@@ -149,15 +145,15 @@ NULL、非 UTC 主机时区，以及故障注入造成 JDBC 批次部分写入�
 
 ```text
 connectors/
-├── pom.xml                 # 生态仓独立构建父 POM
-└── iotdb-connector/        # 连接器模块，路径与上游布局一致
-docs/                       # 架构、上游说明、验证记录
+├── pom.xml                 # 独立构建父 POM
+└── iotdb-connector/        # 连接器模块
+docs/                       # 架构与验证记录
 scripts/                    # 本地验证脚本
 .github/workflows/ci.yml
 ```
 
-`connectors/iotdb-connector` 镜像上游连接器的模块路径和父坐标。
-独立父 POM 只用于让本仓库无需 TapData monorepo 其余部分即可构建。
+`connectors/iotdb-connector` 为连接器模块，父 POM 使本仓库可作为独立 Maven
+项目构建。
 
 ## 限制
 

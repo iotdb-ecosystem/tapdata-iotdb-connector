@@ -6,17 +6,11 @@ An Apache IoTDB sink connector for [TapData Connectors](https://github.com/tapda
 It is an independent community integration, not an official TapData, Apache
 Software Foundation, or Timecho project.
 
-The integration is delivered from this ecosystem repository. Its module path
-`connectors/iotdb-connector` mirrors the upstream layout so it can be reused,
-but the current PLM/ledger delivery mode is `ecosystem-repo`; no upstream
-pull request is part of this delivery. See
-[docs/upstream-pr.md](docs/upstream-pr.md).
-
 ## Compatibility
 
 | Component | Target |
 | --- | --- |
-| TapData Connectors | `main@cccb1c6` inspected on 2026-12-16; PDK API `2.0.11-SNAPSHOT` |
+| TapData Connectors | `main@cccb1c6`; PDK API `2.0.11-SNAPSHOT` |
 | Apache IoTDB | 2.0.10 and 2.0.12 tested with `timestamp_precision=ms`; Table model only |
 | Timestamp precision | Millisecond only; `us`/`ns` servers are rejected during initialization and connection testing |
 | Protocol | IoTDB JDBC/Thrift, default port `6667`, `sql_dialect=table` |
@@ -170,17 +164,15 @@ The tested server startup and the full verification record are in
 
 ```text
 connectors/
-├── pom.xml                 # ecosystem-only standalone build parent
-└── iotdb-connector/        # connector module, mirroring the upstream layout
-docs/                       # architecture, upstream notes, verification
+├── pom.xml                 # standalone build parent
+└── iotdb-connector/        # connector module
+docs/                       # architecture and verification
 scripts/                    # local verification wrappers
 .github/workflows/ci.yml
 ```
 
-`connectors/iotdb-connector` mirrors the upstream module path and uses the
-same parent coordinates as the upstream connector reactor. The standalone
-parent POM exists only so this repository can be built without the rest of
-the TapData monorepo.
+`connectors/iotdb-connector` is the connector module. The parent POMs let this
+repository be built as a standalone Maven project.
 
 ## Limitations
 

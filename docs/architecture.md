@@ -1,15 +1,10 @@
 # Architecture
 
-## Placement
+## Module layout
 
-The integration is delivered in this ecosystem repository at
-`connectors/iotdb-connector`. The path mirrors the upstream
-`tapdata-connectors` module layout, but the current PLM/ledger delivery mode is
-`ecosystem-repo`; no upstream pull request is part of this delivery. See
-[upstream-pr.md](upstream-pr.md).
-
-The connector does not modify the TapData engine, `connectors-common`, the
-upstream release workflow, or the public PDK API.
+The connector is implemented as a standalone Maven module at
+`connectors/iotdb-connector`. It does not modify the TapData engine,
+`connectors-common`, the TapData release workflow, or the public PDK API.
 
 This connector implements `TapConnector` directly rather than extending
 `CommonDbConnector`. The latter is useful for broad relational connectors, but
